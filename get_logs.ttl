@@ -1,0 +1,87 @@
+; ==============================================================
+; Tera Term Macro (get_logs.ttl)
+; 複数ホスト版：テキストからコマンドとIPをセットで読みこむ
+; ==============================================================
+
+; --- 設定 ---
+HOSTS_FILE = 'hosts.txt'
+COMMAND_FILE = 'commands.txt'
+USERNAME = 'admin'
+PROMPT = '#'
+
+; パスワードは全機器共通と仮定して一度だけ入力させる
+passwordbox 'パスワードを入力してください (全対象機器共通)' 'Password'
+PASSWORD = inputstr
+
+; ホストのリストを開く
+fileopen f_hosts HOSTS_FILE
+
+:host_loop
+    ; 1行ずつIPを読み込む
+    filereadln f_hosts HOST_IP
+    if result=1 goto end_host_loop  ; ファイル終端ならループを抜ける
+    
+    ; 空行の場合はスキップ
+    strcompare HOST_IP ''
+    if result=0 goto host_loop
+
+    ; ログファイル名をホストごとに設定
+    sprintf2 LOG_FILE 'result_%s.log' HOST_IP
+
+    ; 接続文字列の作成 (SSHの例)
+    CONNECT_STR = HOST_IP
+    strconcat CONNECT_STR ':22 /ssh /auth=password /user='
+    strconcat CONNECT_STR USERNAME
+    strconcat CONNECT_STR ' /passwd='
+    strconcat CONNECT_STR PASSWORD
+    
+    connect CONNECT_STR
+    
+    ; 接続失敗時は次のホストへ
+    if result <> 2 then
+        messagebox '接続に失敗しました。スキップします。' HOST_IP
+        goto host_loop
+    endif
+
+    ; プロンプト待機
+    wait PROMPT '>'
+    if result=0 goto disconnect_next
+
+    ; ページネーション無効化
+    sendln 'terminal length 0'
+    wait PROMPT
+
+    ; ログ記録開始
+    logopen LOG_FILE 0 1
+
+    ; --- この接続先でコマンドのループ処理 ---
+    fileopen f_cmd COMMAND_FILE
+    :cmd_loop
+        filereadln f_cmd cmd
+        if result=1 goto end_cmd_loop
+        
+        strcompare cmd ''
+        if result=0 goto cmd_loop
+        
+        sendln cmd
+        wait PROMPT
+        goto cmd_loop
+        
+    :end_cmd_loop
+    fileclose f_cmd
+    ; -----------------------------------
+
+    ; 現在の機器ログを閉じる
+    logclose
+    sendln 'exit'
+
+:disconnect_next
+    ; 接続を切って次の機器ループへ
+    disconnect 0
+    goto host_loop
+
+:end_host_loop
+fileclose f_hosts
+
+messagebox 'すべての対象機器のログ取得が完了しました。' '完了'
+end
